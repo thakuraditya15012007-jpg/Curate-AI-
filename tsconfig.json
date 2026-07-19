@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Product validation helper
+    function isValidProduct(data) {
+      return data.id is string && data.id.size() <= 100 &&
+             data.name is string && data.name.size() <= 200 &&
+             data.color is string && data.color.size() <= 100 &&
+             data.category is string && data.category.size() <= 100 &&
+             data.rich_description is string && data.rich_description.size() <= 2000 &&
+             data.key_benefits is list && data.key_benefits.size() <= 20 &&
+             data.platforms is list && data.platforms.size() <= 20 &&
+             data.image_url is string && data.image_url.size() <= 1000;
+    }
+
+    // Conversation validation helper
+    function isValidConversation(data) {
+      return data.session_id is string && data.session_id.size() <= 100 &&
+             data.user_id is string && data.user_id.size() <= 100 &&
+             data.timestamp is string && data.timestamp.size() <= 100 &&
+             data.messages is list && data.messages.size() <= 1000;
+    }
+
+    match /inventory/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create, update: if isValidId(productId) && isValidProduct(request.resource.data);
+      allow delete: if isValidId(productId);
+    }
+
+    match /conversations/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if true;
+      allow create: if isValidId(sessionId) && isValidConversation(request.resource.data);
+      allow update: if isValidId(sessionId) && isValidConversation(request.resource.data);
+      allow delete: if isValidId(sessionId);
+    }
+  }
+}

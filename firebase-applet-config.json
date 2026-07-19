@@ -1,0 +1,49 @@
+// Patch console methods immediately to intercept and suppress benign BloomFilter errors from @firebase/firestore
+// This file must be imported at the absolute top of server.ts to ensure it runs before any other module is evaluated.
+
+const originalConsoleError = console.error;
+const originalConsoleWarn = console.warn;
+const originalConsoleLog = console.log;
+
+const isBloomFilterError = (...args: any[]): boolean => {
+  return args.some(arg => {
+    if (typeof arg === "string") {
+      const lower = arg.toLowerCase();
+      if (
+        lower.includes("bloomfilter") ||
+        lower.includes("bloomfiltererror") ||
+        lower.includes("invalid hash count") ||
+        lower.includes("bloomfilter error")
+      ) {
+        return true;
+      }
+    }
+    if (arg instanceof Error) {
+      const lowerMsg = arg.message.toLowerCase();
+      if (
+        lowerMsg.includes("bloomfilter") ||
+        lowerMsg.includes("bloomfiltererror") ||
+        lowerMsg.includes("invalid hash count") ||
+        lowerMsg.includes("bloomfilter error")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+};
+
+console.error = (...args: any[]) => {
+  if (isBloomFilterError(...args)) return;
+  originalConsoleError(...args);
+};
+
+console.warn = (...args: any[]) => {
+  if (isBloomFilterError(...args)) return;
+  originalConsoleWarn(...args);
+};
+
+console.log = (...args: any[]) => {
+  if (isBloomFilterError(...args)) return;
+  originalConsoleLog(...args);
+};

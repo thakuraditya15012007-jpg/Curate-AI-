@@ -1,0 +1,341 @@
+import React, { useState } from "react";
+import { 
+  Play, 
+  Terminal, 
+  CheckCircle2, 
+  AlertTriangle, 
+  Code, 
+  Database, 
+  ExternalLink, 
+  Layers, 
+  Cpu, 
+  ArrowRight,
+  Sparkles,
+  RefreshCw,
+  Copy,
+  Check
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+
+interface ScrapedData {
+  title: string;
+  price: string;
+  image: string;
+  platform: string;
+  source_url: string;
+  extracted_at: string;
+  provider: string;
+  metadata: {
+    status_code: number;
+    bytes_fetched: number;
+    rendering_time_ms: number;
+    request_id: string;
+  };
+}
+
+export const ScraperBridge: React.FC = () => {
+  const [targetUrl, setTargetUrl] = useState("https://www.amazon.in/dp/B0CHX1W1S1");
+  const [provider] = useState<string>("zenrows");
+  const [loading, setLoading] = useState(false);
+  const [loadingStage, setLoadingStage] = useState("");
+  const [logs, setLogs] = useState<string[]>([]);
+  const [scrapedResult, setScrapedResult] = useState<ScrapedData | null>(null);
+  const [rawJson, setRawJson] = useState<string>("");
+  const [isCopied, setIsCopied] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncSuccess, setSyncSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(rawJson);
+    setIsCopied(true);
+    setTimeout(() => setIsCopied(false), 2000);
+  };
+
+  const executeScrape = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetUrl.trim()) return;
+
+    setLoading(true);
+    setError(null);
+    setScrapedResult(null);
+    setRawJson("");
+    setSyncSuccess(false);
+
+    const stages = [
+      "Analyzing user intent...",
+      "Orchestrating live APIs...",
+      "Fetching real-time market data..."
+    ];
+
+    setLogs([]);
+    let stageIndex = 0;
+
+    const logTimer = setInterval(() => {
+      if (stageIndex < stages.length) {
+        setLoadingStage(stages[stageIndex]);
+        setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${stages[stageIndex]}`]);
+        stageIndex++;
+      }
+    }, 600);
+
+    try {
+      // Allow the staging log animations to finish
+      await new Promise((resolve) => setTimeout(resolve, stages.length * 600 + 200));
+
+      const res = await fetch("/api/scrape", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: targetUrl, provider })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to parse target endpoint.");
+      }
+
+      const data = await res.json();
+      setScrapedResult(data);
+      setRawJson(JSON.stringify(data, null, 2));
+      setLogs(prev => [
+        ...prev,
+        `[${new Date().toLocaleTimeString()}] SUCCESS: Successfully scraped product detail payload!`,
+        `[${new Date().toLocaleTimeString()}] HTTP Status: ${data.metadata.status_code} | Bytes: ${data.metadata.bytes_fetched} | Latency: ${data.metadata.rendering_time_ms}ms`
+      ]);
+    } catch (err: any) {
+      console.error("Scraping error:", err);
+      setError(err.message || "Scraping query timed out or was blocked by host.");
+      setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ERROR: Request aborted. ${err.message || "Query blocked."}`]);
+    } finally {
+      clearInterval(logTimer);
+      setLoading(false);
+    }
+  };
+
+  const syncToInventory = async () => {
+    if (!scrapedResult) return;
+    setIsSyncing(true);
+    setError(null);
+
+    try {
+      // Call endpoint to save scraped product into Firestore inventory list
+      const res = await fetch("/api/inventory/add-scraped", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scrapedProduct: scrapedResult
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error("Inventory database rejected scraped schema payload.");
+      }
+
+      setSyncSuccess(true);
+      
+      // Dispatch live update event to notify all components to pull fresh inventory instantly
+      window.dispatchEvent(new CustomEvent("inventory-updated"));
+    } catch (err: any) {
+      console.error("Sync error:", err);
+      setError(err.message || "Failed to push scraped product to database.");
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  return (
+    <div className="w-full bg-slate-950 border border-slate-800 rounded-none overflow-hidden shadow-2xl" id="scraper-bridge-console">
+      {/* Console Header */}
+      <div className="p-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+        <div className="flex items-center space-x-2.5">
+          <div className="w-6 h-6 rounded bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center">
+            <Layers className="w-3.5 h-3.5 text-emerald-400" />
+          </div>
+          <div>
+            <h4 className="text-xs font-bold font-sans tracking-wide text-white uppercase">E-Commerce Scraping Bridge</h4>
+            <p className="text-[9px] font-mono text-slate-400">MULTIPROXY EXTRACTION ENGINE</p>
+          </div>
+        </div>
+        <div className="flex items-center space-x-1.5 font-mono text-[9px]">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span className="text-slate-400">SCRAPE_LIVE_ONLINE</span>
+        </div>
+      </div>
+
+      <div className="p-5 space-y-5">
+        {/* API Selector and Form */}
+        <form onSubmit={executeScrape} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-[9px] font-mono text-slate-400 uppercase tracking-wider block">Target Product URL (Amazon / Flipkart)</label>
+            <input
+              type="url"
+              required
+              value={targetUrl}
+              onChange={(e) => setTargetUrl(e.target.value)}
+              aria-label="Text Input"
+              className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-800 rounded-none text-white focus:outline-none focus:border-emerald-500 font-mono transition-all"
+              placeholder="https://www.amazon.in/dp/..."
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-bold font-mono tracking-widest uppercase transition-all flex items-center justify-center space-x-2 cursor-pointer rounded-none shadow-md"
+          >
+            {loading ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin text-slate-950" />
+                <span>ENGAGING BYPASS SYSTEM...</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>RUN LIVE HTML EXTRACTION SCRAPER</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        {/* Console Execution Logger */}
+        {(logs.length > 0 || loading) && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[9px] font-mono text-slate-400 uppercase">
+              <span className="flex items-center space-x-1.5">
+                <Terminal className="w-3 h-3 text-emerald-400" />
+                <span>Extraction Log Monitor</span>
+              </span>
+              <span>{loading ? "ACTIVE_THREAD" : "IDLE"}</span>
+            </div>
+            <div className="p-3 bg-slate-950 border border-slate-850 h-32 overflow-y-auto font-mono text-[10px] leading-relaxed text-emerald-400/90 rounded-none space-y-1 scrollbar-thin">
+              {logs.map((log, lidx) => (
+                <div key={lidx} className="font-light truncate">
+                  {log}
+                </div>
+              ))}
+              {loading && (
+                <div className="flex items-center space-x-2 text-white animate-pulse mt-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                  <span className="text-[10px] italic font-mono text-slate-400">{loadingStage}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Display Error if any */}
+        {error && (
+          <div className="p-4 bg-red-950/20 border border-red-500/20 text-red-400 text-xs flex items-start space-x-2.5 rounded-none font-sans">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div className="space-y-1">
+              <span className="font-bold uppercase tracking-wider block text-[10px] font-mono">Bypass Threat Detected / Key Unconfigured</span>
+              <p>{error}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Scraped Payload Output Tabs */}
+        <AnimatePresence mode="wait">
+          {scrapedResult && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2"
+            >
+              {/* Output Left: JSON Data */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[9px] font-mono text-slate-400 uppercase tracking-wider flex items-center space-x-1">
+                    <Code className="w-3 h-3 text-emerald-400" />
+                    <span>Scraped JSON Payload</span>
+                  </span>
+                  <button
+                    onClick={handleCopy}
+                    className="flex items-center space-x-1 px-1.5 py-0.5 text-[9px] bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-slate-400 hover:text-white transition-all font-mono"
+                  >
+                    {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{isCopied ? "COPIED" : "COPY"}</span>
+                  </button>
+                </div>
+                
+                <div className="relative">
+                  <pre className="p-4 bg-slate-900 border border-slate-800 font-mono text-[10px] leading-relaxed text-zinc-300 rounded-none h-64 overflow-auto scrollbar-thin">
+                    {rawJson}
+                  </pre>
+                </div>
+              </div>
+
+              {/* Output Right: Structured Preview Card & Sync Control */}
+              <div className="space-y-3 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <span className="text-[9px] font-mono text-slate-400 uppercase tracking-wider flex items-center space-x-1">
+                    <Sparkles className="w-3 h-3 text-emerald-400" />
+                    <span>Live Extraction Preview</span>
+                  </span>
+
+                  {/* Scraped Product Preview Container */}
+                  <div className="p-4 bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-none flex space-x-4">
+                    <div className="w-20 h-20 bg-slate-950 border border-slate-800 flex-shrink-0 overflow-hidden relative">
+                      <img 
+                        src={scrapedResult.image} 
+                        alt={scrapedResult.title}
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                      <span className="absolute top-1 left-1 px-1 bg-purple-600 text-white text-[7px] font-mono font-bold uppercase tracking-wider rounded-none">
+                        {scrapedResult.platform}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <h5 className="text-xs font-bold text-white font-sans line-clamp-2 leading-tight">
+                        {scrapedResult.title}
+                      </h5>
+                      <div className="flex items-baseline space-x-2">
+                        <span className="text-xs font-bold text-emerald-400 font-mono">
+                          {scrapedResult.price}
+                        </span>
+                        <span className="text-[9px] text-slate-500 font-mono">
+                          API: Curate Engine
+                        </span>
+                      </div>
+                      <div className="flex items-center space-x-1.5 pt-1 text-[8px] font-mono text-slate-400">
+                        <Cpu className="w-3 h-3 text-purple-400" />
+                        <span className="truncate">Lat: {scrapedResult.metadata.rendering_time_ms}ms</span>
+                        <span>•</span>
+                        <span>{(scrapedResult.metadata.bytes_fetched / 1024).toFixed(1)}KB</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Database Sync Module */}
+                <div className="pt-2">
+                  {syncSuccess ? (
+                    <div className="p-3 bg-emerald-950/20 border border-emerald-500/30 text-emerald-400 text-xs flex items-center space-x-2.5 rounded-none font-mono">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <div>
+                        <span className="font-bold uppercase tracking-wider block text-[9px]">SYNCED TO CATALOG</span>
+                        <p className="text-[10px] text-slate-300">Scraped product published successfully! Available for comparison immediately.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={syncToInventory}
+                      disabled={isSyncing}
+                      className="w-full py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 text-white font-mono text-[10px] font-bold uppercase tracking-wider flex items-center justify-center space-x-2 transition-all cursor-pointer rounded-none border border-purple-500/30 shadow-lg"
+                    >
+                      <Database className="w-3.5 h-3.5" />
+                      <span>{isSyncing ? "SYNCING TO FIRESTORE CATALOG..." : "SYNC & PUSH SCRAPED PRODUCT TO INVENTORY"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+};

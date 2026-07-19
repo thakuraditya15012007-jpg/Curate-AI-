@@ -1,0 +1,30 @@
+export interface ECommercePlatform {
+  vendor: string;
+  price: string;
+  in_stock: boolean;
+  warranty: string;
+  link: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  color: string;
+  category: string;
+  rich_description: string;
+  key_benefits: string[];
+  platforms: ECommercePlatform[];
+  image_url: string;
+}
+
+export interface Message {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface Conversation {
+  session_id: string;
+  user_id: string;
+  timestamp: string;
+  messages: Message[];
+}
